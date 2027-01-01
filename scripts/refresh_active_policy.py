@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import argparse
 import json
 import os
 from datetime import datetime, timezone
@@ -24,14 +25,18 @@ from fraud_detection.threshold import build_threshold_table
 
 def main() -> None:
     """Bangun ulang tabel, plot, dan provenance untuk active production policy."""
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--data", type=Path, default=DEFAULT_DATA_PATH)
+    parser.add_argument("--model", type=Path, default=MODELS_DIR / "fraud_detection_model.joblib")
+    args = parser.parse_args()
     ensure_output_directories()
-    model_path = MODELS_DIR / "fraud_detection_model.joblib"
+    model_path = args.model
     config = json.loads((MODELS_DIR / "threshold_config.json").read_text(encoding="utf-8"))
     model_id = config["selected_model"]
     active_threshold = float(config["threshold"])
     model = joblib.load(model_path)
 
-    frame, _ = clean_transactions(load_transactions(DEFAULT_DATA_PATH))
+    frame, _ = clean_transactions(load_transactions(args.data))
     _, x_validation, _, _, y_validation, _ = stratified_train_validation_test_split(frame)
     probabilities = model.predict_proba(x_validation)[:, 1]
     table = build_threshold_table(y_validation.to_numpy(), probabilities, x_validation["Amount"].to_numpy())

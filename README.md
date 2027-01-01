@@ -15,19 +15,36 @@ The goal is not to automatically block payments. Think of it as a second pair of
 
 ## 📊 Results at a glance
 
-The active model is an **Extra Trees classifier** with a decision threshold of **0.3783**.
+The active model is an **Extra Trees classifier** with a decision threshold of **0.3783**. It was tested in two ways:
 
-| Metric | Test result |
-|---|---:|
-| Precision | **94.83%** |
-| Recall | **77.46%** |
-| F1 score | **85.27%** |
-| PR-AUC | **82.25%** |
-| Alerts | **58** |
+| Metric | Random split | Time split |
+|---|---:|---:|
+| Precision | 94.8% (88–100%) | 92.7% (84–100%) |
+| Recall | 77.5% (68–87%) | 73.1% (60–85%) |
+| F1 score | 85.3% (78–91%) | **81.7%** (72–89%) |
+| PR-AUC | 82.3% | 77.8% |
+| Fraud cases in the test set | 71 | 52 |
 
-Out of 42,559 test transactions, the model produced 58 alerts: 55 were real fraud cases and 3 were false alarms. It still missed 16 fraud cases, so the model should support human review rather than make final decisions on its own.
+Ranges are 95% bootstrap intervals.
 
-The project explored several ways to reach an F1 score above 90%. A calibrated candidate passed 90% on a validation subset, but it did not repeat that result on the test set. This README reports the more honest test result instead.
+**Use the time split as the realistic estimate.** With a random split, the model also learns from transactions that happened *after* the ones it is tested on. In real use it only has the past.
+
+In a stricter check, the model was retrained every six hours on day two and tested on the next six hours:
+
+| Model | F1 over 201 fraud cases | Lowest and highest period |
+|---|---:|---:|
+| Extra Trees | **77.7%** | 60.9–83.1% |
+| XGBoost | 75.9% | 61.8–81.8% |
+| Logistic regression | 63.9% | 44.4–70.5% |
+
+What this means:
+
+- **Expect an F1 score of roughly 78–82%, not 85%.** Results also change a lot from one period to the next.
+- **Tree models clearly beat logistic regression.** The gap between Extra Trees and XGBoost is too small to call a winner.
+- **About one in four fraud cases is missed.** On the random test set, the 55 detected cases cover 5,762 of 9,241 in fraud value (62%), so the missed cases tend to be larger.
+- **The data changes quickly.** 14 of 29 features shift noticeably (PSI of 0.10 or more) between the training period and the last transactions.
+
+The project aimed for an F1 score above 90% and did not reach it. Validation scores were higher than test scores because the model and threshold were chosen on that same validation data.
 
 ## 💳 Dataset
 
@@ -53,14 +70,28 @@ python -m pip install -r requirements-lock.txt
 python -m pip install -e . --no-deps
 ```
 
-Build the main project artifacts:
+Build the main project artifacts, in this order:
 
 ```powershell
 .\.venv\Scripts\python.exe scripts\run_eda.py
 .\.venv\Scripts\python.exe scripts\train_baseline.py
 .\.venv\Scripts\python.exe scripts\train_model_comparison.py
 .\.venv\Scripts\python.exe scripts\optimize_threshold.py
+.\.venv\Scripts\python.exe scripts\tune_advanced_models.py
+.\.venv\Scripts\python.exe scripts\promote_tuned_model.py
 ```
+
+The last two steps are required to get the model in the results table. Without them, the active model is a Random Forest with a threshold of 0.194 and a test F1 score of 75.0%.
+
+Then run the checks behind the time split, calibration, and drift results:
+
+```powershell
+.\.venv\Scripts\python.exe scripts\evaluate_out_of_time.py
+.\.venv\Scripts\python.exe scripts\check_calibration.py
+.\.venv\Scripts\python.exe scripts\monitor_drift.py
+```
+
+The full run takes about ten minutes on a laptop.
 
 ## 🖥️ Run the dashboard
 
@@ -90,14 +121,16 @@ Each transaction receives a model score, risk score, risk level, predicted class
 
 ## 🚦 Risk levels
 
-The model score is multiplied by 100 to make it easier to read. It is a relative risk score, not a guaranteed fraud probability.
+The model score is multiplied by 100 to make it easier to read. On the random test set the scores are close to real fraud rates (66 expected versus 71 actual cases), but very few transactions score in the middle range, so do not read them as exact probabilities.
 
 | Risk level | Score | Suggested action |
 |---|---:|---|
 | Low | 0–37.83 | Process normally |
-| Medium | 37.83–58.56 | Monitor more closely |
+| Medium | 37.83–58.56 | Enhanced monitoring |
 | High | 58.56–79.28 | Manual review |
 | Critical | 79.28–100 | Priority investigation |
+
+Medium, High, and Critical all count as alerts and appear in the investigation queue. The precision and recall above assume every alert is reviewed.
 
 ## ☁️ Deploy on Streamlit Community Cloud
 
@@ -139,13 +172,13 @@ The dashboard downloads the bundle at startup and verifies its checksum before l
 .\.venv\Scripts\python.exe -m pytest
 ```
 
-The current test suite has 20 passing tests. GitHub Actions runs the tests again after each push or pull request.
+The current test suite has 22 passing tests. GitHub Actions runs the tests again after each push or pull request.
 
 ## 🗂️ Project structure
 
 ```text
 dashboard/              Streamlit app
-notebooks/              Project notebooks 01–09
+notebooks/              Project notebooks 01–10
 scripts/                Training, evaluation, and deployment commands
 src/fraud_detection/    Reusable Python code
 tests/                  Unit tests
@@ -160,20 +193,20 @@ Large datasets, trained models, generated reports, deployment ZIP files, and pre
 
 The repository also includes optional scripts for:
 
-- Advanced model tuning and ensembles.
-- Pseudo out-of-time evaluation.
-- Isolation Forest anomaly detection.
-- Permutation feature importance.
-- Population Stability Index monitoring.
+- Isolation Forest anomaly detection (`train_anomaly_detection.py`).
+- Permutation feature importance (`explain_model.py`).
 
-These scripts are useful for exploration, but they are not required just to run the dashboard with an existing artifact bundle.
+These scripts are useful for exploration, but they are not required to run the dashboard.
 
 ## ⚠️ Limitations
 
-- The dataset covers only about two days of transactions.
+- The dataset covers only about two days of transactions, so the time split tests hours, not weeks or months.
+- Each test set has only 52–71 fraud cases. Small differences between models can be chance.
+- The model settings were chosen on a random split that includes some later transactions, so even the time split may look slightly too good.
+- The active threshold maximizes F1. It does not minimize business cost.
 - Most features are anonymous PCA components, so business explanations are limited.
 - Customer, merchant, device, location, and transaction-history features are missing.
-- The current business costs are example assumptions.
+- The business costs in the simulation are example assumptions.
 - The model still needs validation on truly new future data before real-world use.
 
 ## 📝 Final note
