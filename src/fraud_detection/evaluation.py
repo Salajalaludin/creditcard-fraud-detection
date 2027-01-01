@@ -72,3 +72,36 @@ def ranking_metrics_at_k(
         result[f"recall_at_{requested_k}"] = fraud_found / total_fraud if total_fraud else 0.0
 
     return result
+
+
+def bootstrap_intervals(
+    y_true: np.ndarray,
+    probabilities: np.ndarray,
+    threshold: float,
+    n_resamples: int = 2_000,
+    random_state: int = 42,
+) -> dict[str, list[float]]:
+    """Hitung interval 95% untuk precision, recall, dan F1.
+
+    Test set hanya memiliki puluhan fraud, sehingga satu angka saja mudah
+    menyesatkan. Jumlah TP, FP, FN, dan TN diambil ulang dari distribusi
+    multinomial; ini setara dengan bootstrap baris pada threshold tetap.
+    """
+    counts = classification_metrics(y_true, probabilities, threshold)
+    cells = np.array(
+        [counts[key] for key in ("true_positive", "false_positive", "false_negative", "true_negative")]
+    )
+    total = int(cells.sum())
+    draws = np.random.default_rng(random_state).multinomial(total, cells / total, size=n_resamples)
+    tp, fp, fn = draws[:, 0], draws[:, 1], draws[:, 2]
+
+    def ratio(numerator: np.ndarray, denominator: np.ndarray) -> np.ndarray:
+        """Bagi dengan aman; penyebut nol bernilai 0 seperti zero_division=0."""
+        return np.divide(numerator, denominator, out=np.zeros(n_resamples), where=denominator > 0)
+
+    samples = {
+        "precision": ratio(tp, tp + fp),
+        "recall": ratio(tp, tp + fn),
+        "f1": ratio(2 * tp, 2 * tp + fp + fn),
+    }
+    return {name: np.percentile(values, [2.5, 97.5]).tolist() for name, values in samples.items()}

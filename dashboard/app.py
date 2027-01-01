@@ -109,6 +109,17 @@ def render_overview(scored: pd.DataFrame, metrics: dict) -> None:
     amount_columns[2].metric("Average risk score", f"{scored['risk_score'].mean():.2f}")
     amount_columns[3].metric("Critical transactions", f"{int((scored['risk_level'] == 'Critical').sum()):,}")
 
+    # Angka di atas berasal dari split acak; tampilkan juga hasil uji menurut waktu.
+    oot_path = REPORTS_DIR / "out_of_time_evaluation.json"
+    if oot_path.exists():
+        rolling = {row["model"]: row for row in load_json(oot_path).get("rolling_summary", [])}
+        if result := rolling.get(metrics.get("model")):
+            st.caption(
+                f"These figures use a random split. Trained on earlier transactions and tested on later ones, "
+                f"F1 is {result['f1']:.1%} across {result['test_fraud']} frauds "
+                f"({result['f1_lowest_period']:.1%}–{result['f1_highest_period']:.1%} per six-hour period)."
+            )
+
     # Bar horizontal dan skala symlog menjaga level kecil tetap terlihat.
     order = ["Low", "Medium", "High", "Critical"]
     risk_summary = pd.DataFrame(
@@ -224,11 +235,11 @@ def render_monitoring() -> None:
         summary[2].metric("Anomaly PR-AUC", f"{result['results']['test']['pr_auc']:.3f}")
         summary[2].caption("Isolation Forest benchmark")
 
-    # PSI random-split hanya sanity check; baseline produksi harus berbasis waktu.
+    # PSI membandingkan transaksi terakhir dengan periode training dan jam yang sama sehari sebelumnya.
     drift_path = REPORTS_DIR / "drift_report.csv"
     if drift_path.exists():
         drift = load_csv(drift_path)
-        st.caption("Feature drift (PSI) — random-split sanity check, not production monitoring")
+        st.caption("Feature drift (PSI) — last 15% of transactions versus the training period and the same hours one day earlier")
         st.dataframe(drift.sort_values("psi", ascending=False), width="stretch", hide_index=True)
 
 

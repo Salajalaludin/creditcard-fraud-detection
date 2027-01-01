@@ -3,7 +3,7 @@
 import numpy as np
 import pytest
 
-from fraud_detection.evaluation import classification_metrics, ranking_metrics_at_k
+from fraud_detection.evaluation import bootstrap_intervals, classification_metrics, ranking_metrics_at_k
 from fraud_detection.modeling import ProbabilityBlend, build_model_candidates
 
 
@@ -64,3 +64,21 @@ def test_model_candidates_cover_weighting_and_resampling() -> None:
     assert "logistic_class_weight" in names
     assert "logistic_under_1_10" in names
     assert "logistic_smote_1_10" in names
+
+
+def test_bootstrap_intervals_contain_point_estimate() -> None:
+    """Interval 95% harus mengapit nilai titik dan tetap berada di rentang 0–1."""
+    y_true = np.array([1] * 40 + [0] * 960)
+    score = np.array([0.9] * 30 + [0.1] * 10 + [0.9] * 5 + [0.1] * 955)
+    point = classification_metrics(y_true, score, 0.5)
+    intervals = bootstrap_intervals(y_true, score, 0.5)
+    for name in ("precision", "recall", "f1"):
+        lower, upper = intervals[name]
+        assert 0 <= lower < point[name] < upper <= 1
+
+
+def test_bootstrap_intervals_handle_no_alerts() -> None:
+    """Model tanpa alert tidak boleh menghasilkan NaN."""
+    intervals = bootstrap_intervals(np.array([0, 1, 0, 0]), np.zeros(4), 0.5)
+    assert intervals["precision"] == [0.0, 0.0]
+    assert intervals["f1"] == [0.0, 0.0]

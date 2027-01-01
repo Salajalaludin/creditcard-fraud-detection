@@ -133,8 +133,14 @@ def main() -> None:
     investigation_queue.to_csv(PREDICTIONS_DIR / "investigation_queue.csv", index=False)
 
     # Refresh menambahkan model_id/hash dan memastikan dashboard tidak memakai artefak stale.
+    # Data dan model diteruskan supaya laporan dihitung dari input yang sama.
     subprocess.run(
-        [sys.executable, str(PROJECT_ROOT / "scripts" / "refresh_active_policy.py")],
+        [
+            sys.executable,
+            str(PROJECT_ROOT / "scripts" / "refresh_active_policy.py"),
+            "--data", str(args.data),
+            "--model", str(args.model),
+        ],
         check=True,
     )
 
