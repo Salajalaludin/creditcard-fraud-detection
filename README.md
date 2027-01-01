@@ -160,7 +160,7 @@ Python     : 3.12
 Add these values under **Advanced settings → Secrets**:
 
 ```toml
-ARTIFACT_URL = "https://github.com/Salajalaludin/creditcard-fraud-detection/releases/download/v1.0.0/streamlit_artifacts.zip"
+ARTIFACT_URL = "https://github.com/Salajalaludin/creditcard-fraud-detection/releases/download/v1.1.0/streamlit_artifacts.zip"
 ARTIFACT_SHA256 = "SHA256_PRINTED_BY_THE_PACKAGE_SCRIPT"
 ```
 
